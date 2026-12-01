@@ -156,6 +156,7 @@ def test_token_sheet_closes_and_tells_the_days_left(context, page_origin, repo):
 
 def test_explain_renders_code_snippet_and_diagram_above_source_text(context, page_origin, repo):
     page = open_page(context, page_origin, repo, practice=False)
+    page.set_viewport_size({"width": 390, "height": 844})
     page.click("#tabs [data-tab='cards']")
     click_row(page, "FND-apis-rest-rpc.1/A3/t1")
     page.click("#preview-reveal")
@@ -171,4 +172,7 @@ def test_explain_renders_code_snippet_and_diagram_above_source_text(context, pag
     order = block.evaluate("""(el) => Array.from(el.children).map((c) => c.className)""")
     assert order.index("explain-snippet") < order.index("explain-text")
     assert order.index("diagram-box") < order.index("explain-text")
+    overflow = page.locator("#explain-view").evaluate("(el) => el.scrollWidth - el.clientWidth")
+    assert overflow <= 0, f"#explain-view overflowed horizontally by {overflow}px on 390px mobile viewport"
+
 
