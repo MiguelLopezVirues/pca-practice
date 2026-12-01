@@ -1,5 +1,5 @@
 // GitHub Git Data API: read the needed files (cached by object id) and save files in one commit.
-import { cacheGet, cachePut } from "./store.js?v=2026-12-01.2";
+import { cacheGet, cachePut } from "./store.js?v=2026-12-01.3";
 
 const READ_PARALLEL = 8;
 

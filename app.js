@@ -1,10 +1,10 @@
-import { GitHub, Offline, BadToken, Conflict } from "./github.js?v=2026-12-01.2";
-import { Engine, STATE_DIR } from "./engine.js?v=2026-12-01.2";
-import { outboxAll, outboxPut, outboxDelete, keepStorage, snapshotGet, snapshotPut } from "./store.js?v=2026-12-01.2";
-import { inline, rich } from "./rich.js?v=2026-12-01.2";
+import { GitHub, Offline, BadToken, Conflict } from "./github.js?v=2026-12-01.3";
+import { Engine, STATE_DIR } from "./engine.js?v=2026-12-01.3";
+import { outboxAll, outboxPut, outboxDelete, keepStorage, snapshotGet, snapshotPut } from "./store.js?v=2026-12-01.3";
+import { inline, rich } from "./rich.js?v=2026-12-01.3";
 
 // Bump with stamp.py on every release: the page compares it with version.json to offer a reload.
-const VERSION = "2026-12-01.2";
+const VERSION = "2026-12-01.3";
 
 const params = new URLSearchParams(location.search);
 const onThisComputer = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -541,11 +541,14 @@ function renderExplain(host, item) {
     const a = el("a", "explain-source");
     a.href = `obsidian://open?vault=${encodeURIComponent(VAULT)}&file=${encodeURIComponent(`${ex.note.replace(/\.md$/, "")}#${b.heading}`)}`;
     a.append(el("span", "", b.heading), ic("book"));
-    const body = el("div", "explain-text");
-    rich(body, b.text);
     const fors = el("ul", "explain-for");
     for (const n of b.points) fors.append(pointLi(item.must?.[n]?.point || ""));
-    div.append(a, fors, body);
+    div.append(a, fors);
+    if (b.snippet) {
+      const snip = el("div", "explain-snippet");
+      rich(snip, b.snippet);
+      div.append(snip);
+    }
     for (const d of b.diagrams) {
       if (drawn.has(d) || !ex.diagrams[d]) continue;
       drawn.add(d);
@@ -560,6 +563,9 @@ function renderExplain(host, item) {
       box.append(img, hint);
       div.append(box);
     }
+    const body = el("div", "explain-text");
+    rich(body, b.text);
+    div.append(body);
     host.append(div);
   }
   return true;

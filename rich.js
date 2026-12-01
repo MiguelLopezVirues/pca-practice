@@ -39,7 +39,19 @@ export function rich(el, text) {
   };
   while (i < lines.length) {
     const line = lines[i];
-    if (line.startsWith("|")) {
+    if (line.trim().startsWith("```")) {
+      flush();
+      i++;
+      const codeLines = [];
+      while (i < lines.length && !lines[i].trim().startsWith("```")) codeLines.push(lines[i++]);
+      if (i < lines.length) i++;
+      const pre = document.createElement("pre");
+      pre.className = "code-block";
+      const code = document.createElement("code");
+      code.textContent = codeLines.join("\n");
+      pre.append(code);
+      el.append(pre);
+    } else if (line.startsWith("|")) {
       flush();
       const wrap = document.createElement("div");
       wrap.className = "table-wrap";

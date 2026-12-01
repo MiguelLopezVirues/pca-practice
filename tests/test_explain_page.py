@@ -152,3 +152,23 @@ def test_token_sheet_closes_and_tells_the_days_left(context, page_origin, repo):
     page.click("#token-save")
     assert not page.locator("#token-form").is_visible()
     assert "30 days" in page.locator("#token-days").inner_text()
+
+
+def test_explain_renders_code_snippet_and_diagram_above_source_text(context, page_origin, repo):
+    page = open_page(context, page_origin, repo, practice=False)
+    page.click("#tabs [data-tab='cards']")
+    click_row(page, "FND-apis-rest-rpc.1/A3/t1")
+    page.click("#preview-reveal")
+    page.click("#preview-why")
+    assert page.locator("#explain-view").is_visible()
+    block = page.locator("#explain .explain-block").first
+    code = block.locator(".explain-snippet pre.code-block code")
+    assert code.count() == 1
+    assert "pricing_stub.GetPrice" in code.inner_text()
+    assert "```" not in code.inner_text()
+    assert block.locator("img.diagram").count() >= 1
+    page.wait_for_function("() => document.querySelector('#explain img.diagram').naturalWidth > 0")
+    order = block.evaluate("""(el) => Array.from(el.children).map((c) => c.className)""")
+    assert order.index("explain-snippet") < order.index("explain-text")
+    assert order.index("diagram-box") < order.index("explain-text")
+
