@@ -1,10 +1,10 @@
-import { GitHub, Offline, BadToken, Conflict } from "./github.js?v=2026-12-01.1";
-import { Engine, STATE_DIR } from "./engine.js?v=2026-12-01.1";
-import { outboxAll, outboxPut, outboxDelete, keepStorage, snapshotGet, snapshotPut } from "./store.js?v=2026-12-01.1";
-import { inline, rich } from "./rich.js?v=2026-12-01.1";
+import { GitHub, Offline, BadToken, Conflict } from "./github.js?v=2026-12-01.2";
+import { Engine, STATE_DIR } from "./engine.js?v=2026-12-01.2";
+import { outboxAll, outboxPut, outboxDelete, keepStorage, snapshotGet, snapshotPut } from "./store.js?v=2026-12-01.2";
+import { inline, rich } from "./rich.js?v=2026-12-01.2";
 
 // Bump with stamp.py on every release: the page compares it with version.json to offer a reload.
-const VERSION = "2026-12-01.1";
+const VERSION = "2026-12-01.2";
 
 const params = new URLSearchParams(location.search);
 const onThisComputer = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -33,6 +33,8 @@ const LABELS = {
 };
 const SYNC_LABELS = { idle: "Saved", saving: "Saving…", offline: "Offline", "token-expired": "Not saved", error: "Not saved" };
 const CHANNEL = { flashcard: ["card", "Self-graded"], choice: ["choice", "Multiple choice"], ai: ["pen", "Open · AI"] };
+const RATING = { 1: ["x", "No", "no"], 2: ["mount", "With effort", "hard"], 3: ["clock", "A moment", "good"], 4: ["zap", "Instantly", "easy"] };
+const HISTORY_LIMIT = 30;
 const STATUS = { due: "Due now", new: "New", learn: "Learning", later: "Later", ai: "Needs AI", locked: "Opens later", aside: "Set aside" };
 const FILTERS = ["all", "due", "new", "learn", "ai", "later", "locked", "aside"];
 
@@ -49,6 +51,7 @@ const P = {
   pen: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
   spark: "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6",
   right: "M9 6l6 6-6 6", close: "M6 6l12 12M18 6 6 18", flag: "M5 21V4h11l-1.5 4L16 12H5",
+  back: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-2",
   eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   sun: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4",
   key: "M15 7a4 4 0 1 1-3.9 5H3v3h3v3h3v-3h2.1A4 4 0 0 1 15 7z",
@@ -91,6 +94,7 @@ let session = { done: 0 };
 let explaining = false;  // a No or With effort answer is recorded and its explanation is open
 let explainRef = "";
 let previewRef = "";
+let previewHistory = null; // {list, index} while inspecting recent reviews in #preview
 let explainIndex = null; // {files, items: Map(item id -> {note, blocks, diagrams})}
 const diagramUrls = new Map();
 const copyTimers = new WeakMap();
@@ -624,6 +628,7 @@ function showCard() {
   $("choice-reason").hidden = true;
   $("reason-text").value = "";
   $("came-back").hidden = false;
+  $("practice-prev").hidden = !reviewHistory().length;
   const left = due.length;
   $("bar").style.width = `${(session.done / Math.max(1, session.done + left)) * 100}%`;
   if (!due.length) {
@@ -1098,27 +1103,110 @@ function openFilters() {
   openSheet("filter-sheet");
 }
 
+// ---------- recent reviews ----------
+function itemOrNull(id) {
+  try { return engine.item(id); } catch { return null; }
+}
+
+function reviewHistory() {
+  if (!engine || !base) return [];
+  const seen = new Set();
+  const out = [];
+  const push = (a) => {
+    if (!a || !a.item || !RATING[a.rating] || seen.has(a.id) || !itemOrNull(a.item)) return;
+    seen.add(a.id);
+    out.push(a);
+  };
+  for (const line of (baseLog || "").split("\n")) {
+    if (!line.trim()) continue;
+    try { push(JSON.parse(line)); } catch { /* ignore malformed line */ }
+  }
+  for (const a of applied) push(a);
+  return out.reverse();
+}
+
+function promptParts(item, prompt) {
+  const k = Number((prompt || "").split(":")[1]) - 1;
+  if (item.channel === "flashcard") {
+    const fronts = item.card.fronts?.length ? item.card.fronts : [item.card.front];
+    return { front: fronts[k >= 0 && k < fronts.length ? k : 0], version: null };
+  }
+  if (item.channel === "choice") {
+    const vs = item.choice.versions;
+    const v = vs[k >= 0 && k < vs.length ? k : 0];
+    return { front: v.stem, version: v };
+  }
+  return { front: item.example_prompt || "", version: null };
+}
+
+function ratingTag(rating) {
+  const [icon, label, cls] = RATING[rating] || ["check", String(rating), "good"];
+  const sp = el("span", `rating-tag ${cls}`);
+  sp.append(ic(icon), label);
+  return sp;
+}
+
+function formatReviewTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const todayStr = new Date().toDateString();
+  const yest = new Date(Date.now() - 86_400_000).toDateString();
+  const hm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === todayStr) return `Today ${hm}`;
+  if (d.toDateString() === yest) return `Yesterday ${hm}`;
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+function previewReview(list, index) {
+  if (!list.length || index < 0 || index >= list.length) return;
+  preview(list[index].item, { list, index });
+}
+
 // The card as in review, over the list; nothing is recorded.
-function preview(id) {
+function preview(id, reviewCtx = null) {
   const item = engine.item(id);
+  const entry = reviewCtx ? reviewCtx.list[reviewCtx.index] : null;
+  previewHistory = reviewCtx;
   const flash = item.channel === "flashcard";
   const choice = item.channel === "choice" ? item.choice : null;
-  const fronts = flash ? (item.card.fronts?.length ? item.card.fronts : [item.card.front])
-    : choice ? [choice.versions[0].stem] : [item.example_prompt || ""];
-  const choiceAnswer = choice && [...choice.versions[0].options.map((o) => (o.right ? `- ✓ **${o.text}**` : `- ✗ ${o.text}: ${o.trap}`)),
-    "", `**Why**: ${choice.why}`].join("\n");
+  const { front, version } = promptParts(item, entry?.prompt);
+  const choiceLines = choice && [
+    ...(version || choice.versions[0]).options.map((o) => {
+      const picked = entry?.chosen && o.text === entry.chosen ? " *(your pick)*" : "";
+      return o.right ? `- ✓ **${o.text}**${picked}` : `- ✗ ${o.text}${picked}: ${o.trap}`;
+    }),
+    "", `**Why**: ${choice.why}`,
+    ...(entry?.reason ? ["", `**Your reason**: ${entry.reason}`] : []),
+  ].join("\n");
+  $("preview-banner-text").textContent = entry ? "Reviewed · nothing changes" : "Preview · nothing is recorded";
   $("preview-meta").textContent = `${CHANNEL[channelOf(item.channel)][1]} · ${topicTitle(id.split(".")[0])}`;
-  rich($("preview-front"), fronts[0]);
+  if (entry) {
+    const t = formatReviewTime(entry.time);
+    $("preview-rating").replaceChildren(ratingTag(entry.rating), ...(t ? [el("span", "review-time", t)] : []));
+    $("preview-rating").hidden = false;
+  } else {
+    $("preview-rating").hidden = true;
+  }
+  rich($("preview-front"), front);
   previewRef = cardReference(id, $("preview-front"));
   resetCopy($("preview-copy"));
-  rich($("preview-back"), flash ? item.card.back : choice ? choiceAnswer : item.model_answer || "");
+  rich($("preview-back"), flash ? item.card.back : choice ? choiceLines : item.model_answer || "");
   $("preview-back-label").textContent = flash || choice ? "Answer" : "Model answer";
   $("preview-points").replaceChildren(...(item.must || []).map((m) => pointLi(m.point)));
   $("preview-why").hidden = !explanations().has(id);
   $("preview-why").onclick = () => openExplain(item, false, previewRef);
-  $("preview-back-box").hidden = true;
-  $("preview-reveal").hidden = false;
+  $("preview-back-box").hidden = !entry;
+  $("preview-reveal").hidden = Boolean(entry);
   $("preview-ai").hidden = flash || Boolean(choice);
+  if (reviewCtx) {
+    $("preview-nav").hidden = false;
+    $("preview-older").disabled = reviewCtx.index >= reviewCtx.list.length - 1;
+    $("preview-newer").disabled = reviewCtx.index <= 0;
+    $("preview-pos").textContent = `${reviewCtx.index + 1} / ${reviewCtx.list.length}`;
+  } else {
+    $("preview-nav").hidden = true;
+  }
   const aside = cardList().find((c) => c.id === id)?.status === "aside";
   $("preview-aside").textContent = aside ? "Bring back" : "Not now: set aside";
   $("preview-aside").onclick = () => setAside(id, $("preview-aside").textContent !== "Bring back");
@@ -1180,6 +1268,32 @@ function renderProgress() {
     col.append(bar, "SMTWTFS"[new Date(`${d}T12:00:00Z`).getUTCDay()]);
     return col;
   }));
+  const hist = reviewHistory();
+  const shown = hist.slice(0, HISTORY_LIMIT);
+  $("recent-empty").hidden = shown.length > 0;
+  $("recent-reviews").hidden = !shown.length;
+  $("recent-reviews").replaceChildren(...shown.map((a, idx) => {
+    const item = itemOrNull(a.item);
+    const ch = channelOf(item.channel);
+    const row = el("button", "rowi review-row");
+    row.type = "button";
+    Object.assign(row.dataset, { item: a.item, rating: String(a.rating), index: String(idx) });
+    const icon = el("div", "ic");
+    icon.append(ic(CHANNEL[ch][0]));
+    const tx = el("div", "tx");
+    const p = el("p");
+    inline(p, promptParts(item, a.prompt).front.replace(/\n+/g, " "));
+    const meta = el("div", "row-meta");
+    meta.append(ratingTag(a.rating), el("span", "status", topicTitle(a.item.split(".")[0])));
+    const t = formatReviewTime(a.time);
+    if (t) meta.append(el("span", "status", t));
+    tx.append(p, meta);
+    const chev = el("span", "chev");
+    chev.append(ic("eye"));
+    row.append(icon, tx, chev);
+    row.addEventListener("click", () => previewReview(hist, idx));
+    return row;
+  }));
 }
 
 // ---------- Settings ----------
@@ -1198,6 +1312,10 @@ $("start").addEventListener("click", () => {
   show("practice");
 });
 $("practice-close").addEventListener("click", () => show("today"));
+$("practice-prev").addEventListener("click", () => {
+  const hist = reviewHistory();
+  if (hist.length) previewReview(hist, 0);
+});
 $("done-home").addEventListener("click", () => show("today"));
 $("next-topic").addEventListener("click", () => openTopic($("next-topic").dataset.topic));
 $("mark-read").addEventListener("click", () => markRead($("mark-read").dataset.topic));
@@ -1259,7 +1377,13 @@ $("filter-clear").addEventListener("click", () => {
 $("filter-diagrams").addEventListener("change", () => { cardsView.onlyDiagrams = $("filter-diagrams").checked; renderCards(); });
 $("update").addEventListener("click", () => location.reload());
 $("preview-reveal").addEventListener("click", () => { $("preview-back-box").hidden = false; $("preview-reveal").hidden = true; });
-$("preview-close").addEventListener("click", () => { $("preview").hidden = true; });
+$("preview-close").addEventListener("click", () => { $("preview").hidden = true; previewHistory = null; });
+$("preview-older").addEventListener("click", () => {
+  if (previewHistory && previewHistory.index < previewHistory.list.length - 1) previewReview(previewHistory.list, previewHistory.index + 1);
+});
+$("preview-newer").addEventListener("click", () => {
+  if (previewHistory && previewHistory.index > 0) previewReview(previewHistory.list, previewHistory.index - 1);
+});
 document.querySelectorAll("[data-theme-choice]").forEach((b) => b.addEventListener("click", () => {
   localStorage.setItem(THEME_KEY, b.dataset.themeChoice);
   applyTheme();

@@ -287,3 +287,19 @@ details[open] > summary.group-head > svg { transform:rotate(90deg); }
 .idea-for { color:var(--muted); border-style:dashed; }
 .idea-cards { margin-top:.5rem; background:var(--soft); border-radius:var(--r-sm); }
 .idea-cards .rowi { padding:.7rem .8rem; }
+
+/* recent reviews & review preview */
+.rating-tag { display:inline-flex; align-items:center; gap:.28rem; font-size:.74rem; font-weight:600; padding:.14rem .5rem; border-radius:999px; white-space:nowrap; }
+.rating-tag svg { width:.85rem; height:.85rem; flex:none; }
+.rating-tag.no { background:color-mix(in srgb, var(--verm) 13%, var(--surface)); color:var(--verm); }
+.rating-tag.hard { background:color-mix(in srgb, var(--orange) 16%, var(--surface)); color:color-mix(in srgb, var(--orange) 60%, var(--text)); }
+.rating-tag.good { background:var(--accent-soft); color:var(--accent); }
+.rating-tag.easy { background:color-mix(in srgb, var(--sky) 16%, var(--surface)); color:color-mix(in srgb, var(--sky) 55%, var(--text)); }
+.review-badge-row { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin:-.35rem 0 .85rem; }
+.review-time { font-size:.76rem; color:var(--muted); }
+.review-nav { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:.5rem; }
+.review-nav .btn { padding:.65rem .7rem; font-size:.88rem; }
+.review-nav .btn:disabled { opacity:.4; }
+.review-pos { font-size:.78rem; color:var(--muted); font-variant-numeric:tabular-nums; text-align:center; padding:0 .25rem; }
+#preview .actions { display:grid; gap:.5rem; }
+
