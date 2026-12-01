@@ -1,10 +1,10 @@
-import { GitHub, Offline, BadToken, Conflict } from "./github.js?v=2026-11-25.1";
-import { Engine, STATE_DIR } from "./engine.js?v=2026-11-25.1";
-import { outboxAll, outboxPut, outboxDelete, keepStorage, snapshotGet, snapshotPut } from "./store.js?v=2026-11-25.1";
-import { inline, rich } from "./rich.js?v=2026-11-25.1";
+import { GitHub, Offline, BadToken, Conflict } from "./github.js?v=2026-12-01.1";
+import { Engine, STATE_DIR } from "./engine.js?v=2026-12-01.1";
+import { outboxAll, outboxPut, outboxDelete, keepStorage, snapshotGet, snapshotPut } from "./store.js?v=2026-12-01.1";
+import { inline, rich } from "./rich.js?v=2026-12-01.1";
 
 // Bump with stamp.py on every release: the page compares it with version.json to offer a reload.
-const VERSION = "2026-11-25.1";
+const VERSION = "2026-12-01.1";
 
 const params = new URLSearchParams(location.search);
 const onThisComputer = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -609,6 +609,8 @@ function showCard() {
   resetCopy($("card-copy"));
   resetCopy($("card-copy-back"));
   $("card-flip").classList.remove("flipped");
+  $("card-back-question").hidden = true;
+  $("card-back-question").open = false;
   $("card-back").hidden = true;
   $("ratings").hidden = true;
   $("know").hidden = false;
@@ -638,6 +640,7 @@ function showCard() {
   current = { id: item.id, item, shown: Date.now(), prompt: `card:${k + 1}` };
   $("card-topic").textContent = `${CHANNEL.flashcard[1]} · ${topicTitle(item.id.split(".")[0])}`;
   rich($("card-front"), fronts[k]);
+  rich($("card-back-q"), fronts[k]);
   rich($("card-back"), item.card.back);
   $("card-points").replaceChildren(...(item.must || []).map((m) => {
     const li = el("li");
@@ -1201,6 +1204,7 @@ $("mark-read").addEventListener("click", () => markRead($("mark-read").dataset.t
 $("veil").addEventListener("click", closeSheets);
 $("reveal").addEventListener("click", () => {
   $("card-flip").classList.add("flipped");
+  $("card-back-question").hidden = false;
   $("card-back").hidden = false;
   $("card-points-box").hidden = !$("card-points").children.length;
   $("ratings").hidden = false;

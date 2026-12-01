@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://api.github.com https://cdn.jsdelivr.net http://127.0.0.1:* http://localhost:*; style-src 'self'; img-src 'self' blob:">
 <title>PCA practice</title>
-<link rel="stylesheet" href="style.css?v=2026-11-25.1">
-<script src="theme.js?v=2026-11-25.1"></script>
+<link rel="stylesheet" href="style.css?v=2026-12-01.1">
+<script src="theme.js?v=2026-12-01.1"></script>
 </head>
 <body>
 <header class="topbar">
@@ -74,6 +74,10 @@
       <div class="face front"><div class="meta"><span data-icon="card"></span><span id="card-topic"></span><button id="card-copy" class="copy-btn" type="button" aria-label="Copy question"><span class="copy-ic" data-icon="copy"></span><span class="copy-label">Copy</span></button></div><div id="card-front" class="q"></div><div id="choice-options" class="opts" hidden></div><p id="choice-why" class="choice-why" hidden></p></div>
       <div id="card-back-face" class="face back">
         <div class="meta"><span data-icon="check"></span><span>Answer</span><button id="card-copy-back" class="copy-btn" type="button" aria-label="Copy question"><span class="copy-ic" data-icon="copy"></span><span class="copy-label">Copy</span></button></div>
+        <details id="card-back-question" class="back-q" hidden>
+          <summary data-icon="right">Question</summary>
+          <div id="card-back-q" class="back-q-body"></div>
+        </details>
         <div id="card-back" class="a" hidden></div>
         <div id="card-points-box" class="pts" hidden>
           <h4>You knew it if you said each of these, in any words (tick them):</h4>
@@ -278,6 +282,6 @@
     <button id="filter-clear" class="btn quiet" type="button">Clear filters</button>
   </div>
 </div>
-<script type="module" src="app.js?v=2026-11-25.1"></script>
+<script type="module" src="app.js?v=2026-12-01.1"></script>
 </body>
 </html>
