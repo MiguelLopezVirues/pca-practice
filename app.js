@@ -1,10 +1,10 @@
-import { GitHub, Offline, BadToken, Conflict } from "./github.js?v=2026-12-02.1";
-import { Engine, STATE_DIR } from "./engine.js?v=2026-12-02.1";
-import { outboxAll, outboxPut, outboxDelete, keepStorage, snapshotGet, snapshotPut } from "./store.js?v=2026-12-02.1";
-import { inline, rich } from "./rich.js?v=2026-12-02.1";
+import { GitHub, Offline, BadToken, Conflict } from "./github.js?v=2026-12-02.2";
+import { Engine, STATE_DIR } from "./engine.js?v=2026-12-02.2";
+import { outboxAll, outboxPut, outboxDelete, keepStorage, snapshotGet, snapshotPut } from "./store.js?v=2026-12-02.2";
+import { inline, rich } from "./rich.js?v=2026-12-02.2";
 
 // Bump with stamp.py on every release: the page compares it with version.json to offer a reload.
-const VERSION = "2026-12-02.1";
+const VERSION = "2026-12-02.2";
 
 const params = new URLSearchParams(location.search);
 const onThisComputer = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -102,6 +102,9 @@ const cardsView = { query: "", filter: "all", group: "concern", hiddenTopics: ne
 const openGroups = new Set();  // folded groups the learner opened
 let viewTurn = null;  // the turn shown in Cards and Topics: "all" or 1-3; starts on the learner's current turn
 const MATURE_DAYS = 21;
+const EXAM_DATE_KEY = "pca.examDate";
+const DEFAULT_EXAM_DATE = "2027-01-20";
+const FINAL_STRETCH_DAYS = 10;
 let forecastRange = 14;
 let forecastSelected = null;
 let nextTimer = null;
@@ -355,11 +358,16 @@ function render() {
   else if (tab === "progress") renderProgress();
 }
 
+function examDateStr() {
+  return localStorage.getItem(EXAM_DATE_KEY) || DEFAULT_EXAM_DATE;
+}
+
 function renderSettings() {
   $("page-version").textContent = `Page version ${VERSION}`;
   $("explain-count").textContent = base ? `Explanations for ${explanations().size} questions` : "Not loaded yet";
   const turn = engine && base ? engine.overview(now()).turn : null;
   document.querySelectorAll("#turn-choice button").forEach((b) => b.classList.toggle("on", Number(b.dataset.setTurn) === turn));
+  $("exam-date").value = examDateStr();
 }
 
 // Moving to another turn opens its questions in the topics read; saved like an answer.
@@ -1387,6 +1395,76 @@ function renderForecast(all) {
   updateDetail();
 }
 
+function renderExamGoal(all, active, o, unstarted) {
+  const goal = $("exam-goal");
+  const examStr = examDateStr();
+  const [ey, em, ed] = examStr.split("-").map(Number);
+  const examD = new Date(ey, em - 1, ed);
+  const cutoffD = new Date(ey, em - 1, ed - FINAL_STRETCH_DAYS);
+  const nowDate = new Date();
+  const daysToExam = Math.max(0, dayDiff(examD, nowDate));
+  const daysToCutoff = Math.max(0, dayDiff(cutoffD, nowDate));
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const shortDate = (d) => `${months[d.getMonth()]} ${d.getDate()}`;
+
+  const weekStart = localDayKey(new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 6));
+  const new7d = active.filter((c) => c.first_review && c.first_review >= weekStart).length;
+  const actualPace = new7d / 7;
+
+  const turnTopics = new Set(all.map((c) => c.topic));
+  const unreadTopics = [...turnTopics].filter((t) => !o.read.includes(t)).length;
+
+  const targetPace = unstarted === 0 ? 0 : (daysToCutoff > 0 ? unstarted / daysToCutoff : Infinity);
+  const topicsPerWeek = unreadTopics === 0 ? 0 : (daysToCutoff > 0 ? (unreadTopics * 7) / daysToCutoff : Infinity);
+
+  let status = "on-track";
+  let badgeText = "✓ On track";
+  if (unstarted === 0) {
+    badgeText = "✓ All started";
+  } else if (daysToCutoff === 0) {
+    status = "behind";
+    badgeText = "⚠ Behind";
+  } else if (actualPace >= targetPace) {
+    status = "on-track";
+    badgeText = "✓ On track";
+  } else if (actualPace >= targetPace * 0.6) {
+    status = "close";
+    badgeText = "• Close";
+  } else {
+    status = "behind";
+    badgeText = "⚠ Behind";
+  }
+
+  goal.dataset.exam = examStr;
+  goal.dataset.status = status;
+
+  const head = el("div", "goal-head");
+  const titleWrap = el("div");
+  titleWrap.append(
+    el("b", "", `${daysToExam} d to ${shortDate(examD)}`),
+    el("div", "goal-dates", `${daysToCutoff} d to ${shortDate(cutoffD)} (${FINAL_STRETCH_DAYS}-day review buffer)`)
+  );
+  const badge = el("span", "goal-badge", badgeText);
+  badge.dataset.status = status;
+  head.append(titleWrap, badge);
+
+  const targetVal = unstarted === 0
+    ? "0 new/day"
+    : (Number.isFinite(targetPace) ? `${targetPace.toFixed(1)} new/day` : `${unstarted} cards left`);
+  const topicsNote = unreadTopics === 0
+    ? "all topics read"
+    : (Number.isFinite(topicsPerWeek) ? `${topicsPerWeek.toFixed(1)} topics/wk` : `${unreadTopics} unread`);
+
+  const grid = el("div", "goal-grid");
+  const leftCol = el("div");
+  leftCol.append(el("b", "", `Target: ${targetVal}`), el("span", "", `${unstarted} not started · ${topicsNote}`));
+  const rightCol = el("div");
+  rightCol.append(el("b", "", `Pace: ${actualPace.toFixed(1)}/day`), el("span", "", `${new7d} new in last 7 days`));
+  grid.append(leftCol, rightCol);
+
+  goal.replaceChildren(head, grid);
+}
+
 function renderProgress() {
   const o = engine.overview(now());
   const every = cardList();
@@ -1407,6 +1485,8 @@ function renderProgress() {
   $("recall-rate").title = rec.total
     ? `${rec.passed}/${rec.total} review cards passed in the last 30 days (target 90%)`
     : "No review-stage answers in the last 30 days";
+
+  renderExamGoal(all, active, o, unstarted);
 
   const mbar = el("div", "maturity-bar");
   const buckets = [
@@ -1610,6 +1690,13 @@ document.querySelectorAll("[data-theme-choice]").forEach((b) => b.addEventListen
   localStorage.setItem(THEME_KEY, b.dataset.themeChoice);
   applyTheme();
 }));
+$("exam-date").addEventListener("change", () => {
+  const v = $("exam-date").value;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) localStorage.setItem(EXAM_DATE_KEY, v);
+  else localStorage.removeItem(EXAM_DATE_KEY);
+  $("exam-date").value = examDateStr();
+  if (tab === "progress") renderProgress();
+});
 $("change-token").addEventListener("click", () => { openToken(); $("token").focus(); });
 document.querySelectorAll("#turn-choice button").forEach((b) => b.addEventListener("click", () => setTurn(Number(b.dataset.setTurn))));
 $("turn-next").addEventListener("click", () => setTurn(Number($("turn-next").dataset.turn)));

@@ -260,6 +260,18 @@ img.diagram { display:block; width:100%; height:auto; max-height:20rem; object-f
 .legend.compact { padding:0; gap:.8rem; }
 .legend .m { background:var(--accent); } .legend .y { background:var(--orange); }
 .forecast-detail { margin:0; font-size:.82rem; color:var(--muted); min-height:1.25em; }
+.goal { padding:1rem 1.1rem; display:grid; gap:.75rem; }
+.goal-head { display:flex; align-items:flex-start; justify-content:space-between; gap:.6rem; }
+.goal-head b { display:block; font-size:1.05rem; font-weight:650; }
+.goal-dates { font-size:.8rem; color:var(--muted); margin-top:.1rem; }
+.goal-badge { flex:none; font-size:.76rem; font-weight:600; padding:.24rem .6rem; border-radius:999px; border:1.5px solid transparent; white-space:nowrap; }
+.goal-badge[data-status="on-track"] { background:var(--accent-soft); color:var(--accent); }
+.goal-badge[data-status="close"] { background:color-mix(in srgb, var(--orange) 16%, var(--surface)); color:color-mix(in srgb, var(--orange) 65%, var(--text)); }
+.goal-badge[data-status="behind"] { background:color-mix(in srgb, var(--verm) 12%, var(--surface)); color:var(--verm); border-color:var(--verm); border-style:dashed; }
+.goal-grid { display:grid; grid-template-columns:1fr 1fr; gap:.6rem; padding-top:.7rem; border-top:1px solid var(--line); }
+.goal-grid div b { display:block; font-size:.98rem; font-weight:650; font-variant-numeric:tabular-nums; }
+.goal-grid div span { display:block; font-size:.76rem; color:var(--muted); margin-top:.1rem; }
+.date-input { border:1px solid var(--line); background:var(--soft); color:var(--text); border-radius:var(--r-sm); padding:.42rem .6rem; font:inherit; font-size:.86rem; }
 
 /* preview overlay */
 .overlay { position:fixed; inset:0; background:var(--bg); max-width:30rem; margin:auto; padding:calc(env(safe-area-inset-top) + 1rem) 1.1rem 1rem; overflow:auto; z-index:5; }

@@ -114,7 +114,8 @@ def card_list(now):
         stab = round(float(c.stability), 2) if (c is not None and c.stability is not None) else None
         out.append({"id": iid, "topic": _mod._topic(it), "unit": it["unit"], "channel": it["channel"], "status": s,
                     "text": text, "turn": it.get("turn") or (2 if it["depth"] >= 2 else 1),
-                    "due": c.due.isoformat() if c else None, "stability": stab})
+                    "due": c.due.isoformat() if c else None, "stability": stab,
+                    "first_review": _eng.st[iid].first_review})
     return json.dumps(out)
 `;
 

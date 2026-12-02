@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
-from conftest import FIRST_TOPIC, STATE, T0, desktop_apply, items_by_id, open_page, seed_files, topics_with_concern
+from conftest import FIRST_TOPIC, STATE, T0, desktop_apply, items_by_id, open_page, seed_files, settle, topics_with_concern
 from fake_github import FakeRepo, serve
 
 
@@ -42,7 +42,7 @@ def _make_repo(tmp_path, card_specs, reviews=()):
             "due": due,
             "last_review": last,
         }
-        state.setdefault("items", {}).setdefault(iid, {
+        ist = state.setdefault("items", {}).setdefault(iid, {
             "passed": fsrs_state == 2,
             "success_days": [],
             "spaced": [],
@@ -50,8 +50,10 @@ def _make_repo(tmp_path, card_specs, reviews=()):
             "forced": [],
             "fail_streak": 0,
             "muted": False,
-            "first_review": T0.date().isoformat(),
-        })["muted"] = False
+            "first_review": None,
+        })
+        ist["muted"] = False
+        ist["first_review"] = T0.date().isoformat()
     for iid, it in items_by_id(files).items():
         if iid not in selected and it["channel"] in ("flashcard", "choice"):
             state.setdefault("items", {}).setdefault(iid, {
@@ -89,8 +91,10 @@ def test_today_shows_tiered_countdown_and_auto_unlocks(context, page_origin, tmp
         + [(timedelta(hours=25), 2, 25.0)] * 5
     )
     repo, server, _ = _make_repo(tmp_path, specs)
+    page = None
     try:
         page = open_page(context, page_origin, repo, practice=False)
+        page.wait_for_function("() => ['ready', 'done'].includes(document.querySelector('#status')?.dataset.state)")
         page.wait_for_selector("#view-today", state="visible")
         assert page.locator("#start").is_disabled()
         sub = page.locator("#hero-sub").inner_text()
@@ -108,6 +112,8 @@ def test_today_shows_tiered_countdown_and_auto_unlocks(context, page_origin, tmp
         assert page.locator("#count-due").inner_text().strip() == "1"
         assert not page.locator("#hero-tiers").is_visible()
     finally:
+        if page:
+            page.close()
         server.shutdown()
 
 
@@ -137,8 +143,10 @@ def test_progress_shows_maturity_recall_and_forecast(context, page_origin, tmp_p
         (45, phone[0], 1, "Review"),
     ]
     repo, server, _ = _make_repo(tmp_path, specs, reviews=reviews)
+    page = None
     try:
         page = open_page(context, page_origin, repo, practice=False)
+        page.wait_for_function("() => ['ready', 'done'].includes(document.querySelector('#status')?.dataset.state)")
         page.wait_for_selector("#view-today", state="visible")
         page.click("#tabs [data-tab='progress']")
         page.wait_for_selector("#view-progress", state="visible")
@@ -180,4 +188,53 @@ def test_progress_shows_maturity_recall_and_forecast(context, page_origin, tmp_p
         page.click("#forecast-range button[data-range='30']")
         assert page.locator("#forecast-bars .fbar").count() == 30
     finally:
+        if page:
+            page.close()
         server.shutdown()
+
+
+def test_progress_shows_exam_goal_and_settings_updates_it(context, page_origin, tmp_path):
+    # 7 cards started today (first_review == T0.date()) -> actual 7d pace = 1.0/day
+    specs = [(timedelta(days=2), 2, 10.0)] * 7
+    repo, server, _ = _make_repo(tmp_path, specs)
+    page = None
+    try:
+        page = open_page(context, page_origin, repo, practice=False)
+        page.wait_for_function("() => !['loading', 'no-token'].includes(document.querySelector('#status')?.dataset.state)")
+        st = page.locator("#status").get_attribute("data-state")
+        assert st in ("ready", "done"), f"Unexpected status {st!r}: {page.locator('#status').inner_text()!r}"
+        page.wait_for_selector("#view-today", state="visible")
+        page.click("#tabs [data-tab='progress']")
+        page.wait_for_selector("#view-progress", state="visible")
+
+        goal = page.locator("#exam-goal")
+        assert goal.is_visible()
+        # T0 is 2026-11-13; default exam date is 2027-01-20 (68 days), cutoff 2027-01-10 (58 days)
+        assert goal.get_attribute("data-exam") == "2027-01-20"
+        assert "68 d" in goal.inner_text()
+        assert "58 d" in goal.inner_text()
+        assert goal.get_attribute("data-status") in ("on-track", "close", "behind")
+        assert "1.0/day" in goal.inner_text()
+
+        # Change exam date in Settings to 2026-12-03 (20 d from T0, cutoff 2026-11-23 = 10 d)
+        page.click("#tabs [data-tab='settings']")
+        page.wait_for_selector("#view-settings", state="visible")
+        assert page.locator("#exam-date").input_value() == "2027-01-20"
+        page.fill("#exam-date", "2026-12-03")
+        page.dispatch_event("#exam-date", "change")
+
+        page.click("#tabs [data-tab='progress']")
+        assert goal.get_attribute("data-exam") == "2026-12-03"
+        assert "20 d" in goal.inner_text()
+        assert "10 d" in goal.inner_text()
+
+        # Persists across reload
+        page.reload()
+        settle(page)
+        page.click("#tabs [data-tab='progress']")
+        assert page.locator("#exam-goal").get_attribute("data-exam") == "2026-12-03"
+    finally:
+        if page:
+            page.close()
+        server.shutdown()
+
