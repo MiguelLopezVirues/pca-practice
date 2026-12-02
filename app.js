@@ -1,10 +1,10 @@
-import { GitHub, Offline, BadToken, Conflict } from "./github.js?v=2026-12-01.4";
-import { Engine, STATE_DIR } from "./engine.js?v=2026-12-01.4";
-import { outboxAll, outboxPut, outboxDelete, keepStorage, snapshotGet, snapshotPut } from "./store.js?v=2026-12-01.4";
-import { inline, rich } from "./rich.js?v=2026-12-01.4";
+import { GitHub, Offline, BadToken, Conflict } from "./github.js?v=2026-12-02.1";
+import { Engine, STATE_DIR } from "./engine.js?v=2026-12-02.1";
+import { outboxAll, outboxPut, outboxDelete, keepStorage, snapshotGet, snapshotPut } from "./store.js?v=2026-12-02.1";
+import { inline, rich } from "./rich.js?v=2026-12-02.1";
 
 // Bump with stamp.py on every release: the page compares it with version.json to offer a reload.
-const VERSION = "2026-12-01.4";
+const VERSION = "2026-12-02.1";
 
 const params = new URLSearchParams(location.search);
 const onThisComputer = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -101,6 +101,10 @@ const copyTimers = new WeakMap();
 const cardsView = { query: "", filter: "all", group: "concern", hiddenTopics: new Set(), hiddenChannels: new Set(), onlyDiagrams: false };
 const openGroups = new Set();  // folded groups the learner opened
 let viewTurn = null;  // the turn shown in Cards and Topics: "all" or 1-3; starts on the learner's current turn
+const MATURE_DAYS = 21;
+let forecastRange = 14;
+let forecastSelected = null;
+let nextTimer = null;
 
 function cardReference(id, host) {
   const text = [...host.children].map((c) => c.textContent.trim()).filter(Boolean).join("\n") || host.textContent.trim();
@@ -386,6 +390,72 @@ async function checkVersion() {
 }
 
 // ---------- Today ----------
+function clockHHMM(d) {
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+function localDayKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function dayDiff(target, ref) {
+  const a = new Date(target.getFullYear(), target.getMonth(), target.getDate());
+  const b = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+  return Math.round((a - b) / 86_400_000);
+}
+function formatWhen(ms, nowMs) {
+  const diff = ms - nowMs;
+  const d = new Date(ms);
+  const clock = clockHHMM(d);
+  if (diff < 60_000) return "in < 1 min";
+  const mins = Math.ceil(diff / 60_000);
+  if (mins < 60) return `in ${mins} min (${clock})`;
+  const dd = dayDiff(d, new Date(nowMs));
+  if (dd === 0) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `in ${h} h ${m} m (${clock})` : `in ${h} h (${clock})`;
+  }
+  if (dd === 1) return `tomorrow (${clock})`;
+  return `in ${dd} d (${clock})`;
+}
+function upcomingSummary(upcoming, nowMs) {
+  const future = (upcoming || []).map((s) => new Date(s).getTime()).filter((ms) => ms > nowMs).sort((a, b) => a - b);
+  if (!future.length) return { main: "Nothing due now", tiers: "", firstMs: null };
+  const firstMs = future[0];
+  const batch = future.filter((ms) => ms - firstMs < 60_000).length;
+  const main = batch === 1 ? `Next card ${formatWhen(firstMs, nowMs)}` : `Next ${batch} cards ${formatWhen(firstMs, nowMs)}`;
+  const parts = [];
+  let prevMs = firstMs;
+  for (const k of [5, 10]) {
+    if (future.length >= k) {
+      const ms = future[k - 1];
+      if (ms - prevMs >= 60_000) {
+        parts.push(`${k} cards ${formatWhen(ms, nowMs)}`);
+        prevMs = ms;
+      }
+    }
+  }
+  return { main, tiers: parts.join(" · "), firstMs };
+}
+function syncNextTimer(firstMs) {
+  clearInterval(nextTimer);
+  nextTimer = null;
+  if (!firstMs) return;
+  nextTimer = setInterval(() => {
+    if (!engine) return;
+    if (tab === "today") renderToday();
+    else if (tab === "practice" && !$("done").hidden) renderDoneUpcoming();
+    else { clearInterval(nextTimer); nextTimer = null; }
+  }, 30_000);
+}
+function renderDoneUpcoming() {
+  const o = engine.overview(now());
+  const u = upcomingSummary(o.upcoming, Date.now());
+  $("done-sub").textContent = `${u.main}. Answers save by themselves.`;
+  $("done-tiers").textContent = u.tiers;
+  $("done-tiers").hidden = !u.tiers;
+  syncNextTimer(u.firstMs);
+}
+
 function renderToday() {
   const o = engine.overview(now());
   const left = o.due + o.new;
@@ -398,7 +468,17 @@ function renderToday() {
   $("ring-fill").setAttribute("stroke-dasharray", String(c));
   $("ring-fill").setAttribute("stroke-dashoffset", String(c * (total ? left / total : 1)));
   $("hero-title").textContent = left ? (session.done ? "Keep going" : "Ready when you are") : "All done for now";
-  $("hero-sub").textContent = left ? `About ${Math.max(1, Math.round(left * 0.4))} minutes of cards` : "Nothing due now";
+  if (left) {
+    $("hero-sub").textContent = `About ${Math.max(1, Math.round(left * 0.4))} minutes of cards`;
+    $("hero-tiers").hidden = true;
+    syncNextTimer(null);
+  } else {
+    const u = upcomingSummary(o.upcoming, Date.now());
+    $("hero-sub").textContent = u.main;
+    $("hero-tiers").textContent = u.tiers;
+    $("hero-tiers").hidden = !u.tiers;
+    syncNextTimer(u.firstMs);
+  }
   $("start").disabled = !left;
   $("ai-title").textContent = `${o.ai} open question${o.ai === 1 ? "" : "s"}`;
   const ts = o.turn_status;
@@ -641,6 +721,7 @@ function showCard() {
     current = null;
     $("card").hidden = true;
     $("done").hidden = false;
+    renderDoneUpcoming();
     return "done";
   }
   const item = engine.item(due[0]);
@@ -1221,14 +1302,137 @@ function preview(id, reviewCtx = null) {
 }
 
 // ---------- Progress ----------
+function renderForecast(all) {
+  const nowDate = new Date();
+  const days = Array.from({ length: forecastRange }, (_, i) => {
+    const d = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + i);
+    const shortDay = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()];
+    const shortMonth = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()];
+    return {
+      key: localDayKey(d),
+      idx: i,
+      axis: i === 0 ? "Tod" : (forecastRange <= 7 ? shortDay : `${d.getDate()}`),
+      full: i === 0 ? "Today" : `${shortDay} ${d.getDate()} ${shortMonth}`,
+      mature: 0,
+      young: 0,
+    };
+  });
+  for (const c of all) {
+    if ((c.channel !== "flashcard" && c.channel !== "choice") || c.status === "aside" || !c.due) continue;
+    const dd = Math.max(0, dayDiff(new Date(c.due), nowDate));
+    if (dd >= forecastRange) continue;
+    if ((c.stability ?? 0) >= MATURE_DAYS) days[dd].mature += 1;
+    else days[dd].young += 1;
+  }
+  const totals = days.map((d) => d.mature + d.young);
+  const max = Math.max(1, ...totals);
+  const step = forecastRange <= 7 ? 1 : forecastRange <= 14 ? 2 : 5;
+  if (forecastSelected && !days.some((d) => d.key === forecastSelected)) forecastSelected = null;
+
+  const updateDetail = () => {
+    const sel = days.find((d) => d.key === forecastSelected);
+    if (sel) {
+      const tot = sel.mature + sel.young;
+      $("forecast-detail").textContent = tot
+        ? `${sel.full}: ${tot} card${tot === 1 ? "" : "s"} (${sel.mature} mature · ${sel.young} young/learning)`
+        : `${sel.full}: no reviews scheduled`;
+      return;
+    }
+    const sum = totals.reduce((a, b) => a + b, 0);
+    let peak = null;
+    for (const d of days) {
+      const tot = d.mature + d.young;
+      if (tot > 0 && (!peak || tot > peak.tot)) peak = { full: d.full, tot };
+    }
+    $("forecast-detail").textContent = sum
+      ? `Next ${forecastRange} days: ${sum} review${sum === 1 ? "" : "s"} · peak ${peak.full} (${peak.tot})`
+      : `Next ${forecastRange} days: no reviews scheduled`;
+  };
+
+  $("forecast-bars").replaceChildren(...days.map((d) => {
+    const tot = d.mature + d.young;
+    const btn = el("button", `fbar${forecastSelected === d.key ? " on" : ""}`);
+    btn.type = "button";
+    Object.assign(btn.dataset, { day: d.key, total: String(tot), mature: String(d.mature), young: String(d.young) });
+    btn.setAttribute("aria-label", `${d.full}: ${tot} cards (${d.mature} mature, ${d.young} young or learning)`);
+    if (tot > 0) {
+      const stack = el("div", "fstack");
+      const totalPx = Math.max(8, Math.round((tot / max) * 86));
+      const mPx = d.mature ? Math.max(3, Math.round((d.mature / tot) * totalPx)) : 0;
+      const yPx = d.young ? Math.max(3, totalPx - mPx) : 0;
+      if (d.mature) {
+        const m = el("i", "fm");
+        m.style.height = `${mPx}px`;
+        stack.append(m);
+      }
+      if (d.young) {
+        const y = el("i", "fy");
+        y.style.height = `${yPx}px`;
+        stack.append(y);
+      }
+      btn.append(stack);
+    } else {
+      btn.append(el("i", "fzero"));
+    }
+    const lab = el("span", "flab", (d.idx % step === 0 || d.idx === days.length - 1) ? d.axis : "");
+    btn.append(lab);
+    btn.addEventListener("click", () => {
+      forecastSelected = forecastSelected === d.key ? null : d.key;
+      $("forecast-bars").querySelectorAll(".fbar").forEach((b) => b.classList.toggle("on", b.dataset.day === forecastSelected));
+      updateDetail();
+    });
+    return btn;
+  }));
+  document.querySelectorAll("#forecast-range button").forEach((b) => b.classList.toggle("on", Number(b.dataset.range) === forecastRange));
+  updateDetail();
+}
+
 function renderProgress() {
   const o = engine.overview(now());
   const every = cardList();
   renderTurns($("progress-turns"), every);
   const all = every.filter(turnOk);
+  const active = all.filter((c) => c.status !== "aside");
+  const isMature = (c) => c.status === "later" && (c.stability ?? 0) >= MATURE_DAYS;
+  const mature = active.filter(isMature).length;
+  const young = active.filter((c) => c.status === "later" && !isMature(c)).length;
+  const learning = active.filter((c) => c.status === "learn" || c.status === "due").length;
+  const unstarted = Math.max(0, active.length - mature - young - learning);
+
   const week = Object.values(o.per_day).reduce((a, b) => a + b, 0);
   $("week-answers").textContent = String(week);
-  $("known-total").textContent = String(all.filter((c) => c.status === "later").length);
+  $("mature-total").textContent = String(mature);
+  const rec = o.recall_30d || { passed: 0, total: 0 };
+  $("recall-rate").textContent = rec.total ? `${Math.round((rec.passed / rec.total) * 100)}%` : "—";
+  $("recall-rate").title = rec.total
+    ? `${rec.passed}/${rec.total} review cards passed in the last 30 days (target 90%)`
+    : "No review-stage answers in the last 30 days";
+
+  const mbar = el("div", "maturity-bar");
+  const buckets = [
+    ["mature", "m", "Mature (21d+)", mature],
+    ["young", "y", "Young (<21d)", young],
+    ["learning", "l", "Learning", learning],
+    ["unstarted", "u", "Not started", unstarted],
+  ];
+  for (const [, cls, , n] of buckets) {
+    if (!n) continue;
+    const seg = el("i", cls);
+    seg.style.flex = String(n);
+    mbar.append(seg);
+  }
+  const mstats = el("div", "maturity-stats");
+  const denom = Math.max(1, active.length);
+  for (const [key, cls, label, n] of buckets) {
+    const row = el("div", "maturity-stat");
+    Object.assign(row.dataset, { bucket: key, count: String(n) });
+    row.append(el("i", `maturity-swatch ${cls}`), el("span", "", label), el("b", "", String(n)),
+      el("small", "", `${Math.round((n / denom) * 100)}%`));
+    mstats.append(row);
+  }
+  $("maturity").replaceChildren(mbar, mstats);
+  renderForecast(all);
+
   const split = (known, learning, rest) => {
     const s = el("div", "split");
     for (const [cls, n] of [["k", known], ["l", learning], ["n", rest]]) {
@@ -1370,6 +1574,18 @@ document.querySelectorAll("#cards-group button").forEach((b) => b.addEventListen
   cardsView.group = b.dataset.group;
   renderCards();
 }));
+document.querySelectorAll("#forecast-range button").forEach((b) => b.addEventListener("click", () => {
+  forecastRange = Number(b.dataset.range);
+  forecastSelected = null;
+  renderProgress();
+}));
+const refreshSchedule = () => {
+  if (!engine || document.hidden) return;
+  if (tab === "today") renderToday();
+  else if (tab === "practice" && !$("done").hidden) renderDoneUpcoming();
+};
+document.addEventListener("visibilitychange", refreshSchedule);
+window.addEventListener("focus", refreshSchedule);
 $("open-filters").addEventListener("click", openFilters);
 $("filter-done").addEventListener("click", closeSheets);
 $("filter-clear").addEventListener("click", () => {

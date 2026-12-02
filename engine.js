@@ -58,20 +58,35 @@ def set_aside(item_id, aside, now):
 def missing(topic):
     return json.dumps(sorted(_eng._missing(topic)))
 
-# Today: flashcards due again and new, questions for an AI session, topics read, answers per day (last 7 days).
+# Today: flashcards due again and new, questions for an AI session, topics read, answers per day (last 7 days),
+# upcoming phone due timestamps, and 30-day review-stage recall.
 def overview(now):
     t = datetime.fromisoformat(now)
     q = _eng.queue(t)
     fc = [i for i in q if _phone(_eng.items[i])]
     days = [(t - timedelta(days=d)).date().isoformat() for d in range(6, -1, -1)]
     per_day = {d: 0 for d in days}
+    cutoff_30 = (t - timedelta(days=30)).isoformat()
+    rev_pass = 0
+    rev_total = 0
     for r in _eng.reviews:
-        d = str(r.get("time", ""))[:10]
+        rt = str(r.get("time", ""))
+        d = rt[:10]
         if d in per_day:
             per_day[d] += 1
+        if rt >= cutoff_30 and r.get("state_before") == "Review":
+            rev_total += 1
+            if int(r.get("rating", 0)) >= 2:
+                rev_pass += 1
+    upcoming = sorted(
+        c.due.isoformat()
+        for iid, c in _eng.cards.items()
+        if iid in _eng.items and _phone(_eng.items[iid]) and not _eng.st[iid].muted and c.due > t
+    )
     return json.dumps({"due": sum(1 for i in fc if i in _eng.cards), "new": sum(1 for i in fc if i not in _eng.cards),
                        "ai": len(q) - len(fc), "read": list(_eng.read), "per_day": per_day, "turn": _eng.current_turn,
-                       "turn_status": _eng.turn_status()})
+                       "turn_status": _eng.turn_status(), "upcoming": upcoming,
+                       "recall_30d": {"passed": rev_pass, "total": rev_total}})
 
 # Every question with its status: due | new | learn | later | ai | locked.
 def card_list(now):
@@ -96,9 +111,10 @@ def card_list(now):
         fronts = card.get("fronts") or ([card["front"]] if card.get("front") else [])
         versions = (it.get("choice") or {}).get("versions") or []
         text = fronts[0] if fronts else versions[0]["stem"] if versions else it.get("example_prompt", "")
+        stab = round(float(c.stability), 2) if (c is not None and c.stability is not None) else None
         out.append({"id": iid, "topic": _mod._topic(it), "unit": it["unit"], "channel": it["channel"], "status": s,
                     "text": text, "turn": it.get("turn") or (2 if it["depth"] >= 2 else 1),
-                    "due": c.due.isoformat() if c else None})
+                    "due": c.due.isoformat() if c else None, "stability": stab})
     return json.dumps(out)
 `;
 

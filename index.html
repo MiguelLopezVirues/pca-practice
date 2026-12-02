@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://api.github.com https://cdn.jsdelivr.net http://127.0.0.1:* http://localhost:*; style-src 'self'; img-src 'self' blob:">
 <title>PCA practice</title>
-<link rel="stylesheet" href="style.css?v=2026-12-01.4">
-<script src="theme.js?v=2026-12-01.4"></script>
+<link rel="stylesheet" href="style.css?v=2026-12-02.1">
+<script src="theme.js?v=2026-12-02.1"></script>
 </head>
 <body>
 <header class="topbar">
@@ -42,7 +42,7 @@
         <text id="ring-left" class="n" x="50" y="53" text-anchor="middle">0</text>
         <text class="s" x="50" y="68" text-anchor="middle">LEFT TODAY</text>
       </svg>
-      <div><h2 id="hero-title">Ready when you are</h2><p id="hero-sub"></p></div>
+      <div><h2 id="hero-title">Ready when you are</h2><p id="hero-sub"></p><p id="hero-tiers" class="hero-tiers" hidden></p></div>
     </div>
     <div class="stats">
       <div><b id="count-due">0</b><span><i class="dot due"></i>Due</span></div>
@@ -131,7 +131,8 @@
   </div>
   <div id="done" class="center" hidden>
     <h1>Done for now</h1>
-    <p class="muted">Nothing due now. Answers save by themselves.</p>
+    <p id="done-sub" class="muted">Nothing due now. Answers save by themselves.</p>
+    <p id="done-tiers" class="hero-tiers" hidden></p>
     <button id="done-home" class="btn quiet" type="button">Back to Today</button>
   </div>
 </section>
@@ -167,12 +168,30 @@
 <!-- Progress -->
 <section id="view-progress" class="view" hidden>
   <h1>Progress</h1>
-  <div class="surface big2">
-    <div><b id="week-answers">0</b><span>answered in the last 7 days</span></div>
-    <div><b id="known-total">0</b><span>cards known</span></div>
+  <div class="surface big3">
+    <div><b id="week-answers">0</b><span>answered (7d)</span></div>
+    <div><b id="mature-total">0</b><span>mature (21d+)</span></div>
+    <div><b id="recall-rate">—</b><span>30d recall</span></div>
+  </div>
+  <div id="progress-turns" class="seg turns progress-turns"></div>
+  <div class="label">Card maturity</div>
+  <div id="maturity" class="surface maturity"></div>
+  <div class="label-row">
+    <div class="label">Upcoming reviews</div>
+    <div id="forecast-range" class="seg compact">
+      <button type="button" data-range="7">7d</button>
+      <button type="button" data-range="14" class="on">14d</button>
+      <button type="button" data-range="30">30d</button>
+    </div>
+  </div>
+  <div id="forecast" class="surface forecast">
+    <div id="forecast-bars" class="fbars"></div>
+    <div class="forecast-foot">
+      <div class="legend compact"><span><i class="m"></i>Mature (21d+)</span><span><i class="y"></i>Young / learning</span></div>
+      <p id="forecast-detail" class="forecast-detail"></p>
+    </div>
   </div>
   <div class="label">Topics</div>
-  <div id="progress-turns" class="seg turns"></div>
   <div id="topics"></div>
   <div class="legend"><span><i class="k"></i>Known</span><span><i class="l"></i>Learning</span><span><i class="n"></i>Not started</span></div>
   <div class="label">Answers per day</div>
@@ -295,6 +314,6 @@
     <button id="filter-clear" class="btn quiet" type="button">Clear filters</button>
   </div>
 </div>
-<script type="module" src="app.js?v=2026-12-01.4"></script>
+<script type="module" src="app.js?v=2026-12-02.1"></script>
 </body>
 </html>
